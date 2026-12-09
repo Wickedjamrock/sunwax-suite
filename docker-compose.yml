@@ -1,16 +1,22 @@
 # Lokale Entwicklung und Grundlage für On-Prem-Installationen.
 # Gleiche Images wie in der Cloud, nur PostgreSQL als Abhängigkeit.
+#
+# Passwörter sind Pflicht, z. B. in einer .env-Datei neben dieser Datei:
+#   POSTGRES_ADMIN_PASSWORD=...
+#   SUNWAX_DB_PASSWORD=...
+# Ports sind nur lokal (127.0.0.1) erreichbar. Für den Betrieb einen Reverse-Proxy mit TLS davorschalten.
 services:
   db:
     image: postgres:17
     environment:
       # Superuser nur für die Einrichtung; die Anwendung nutzt den Benutzer sunwax ohne Superuser-Rechte
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?POSTGRES_ADMIN_PASSWORD fehlt}
+      SUNWAX_DB_PASSWORD: ${SUNWAX_DB_PASSWORD:?SUNWAX_DB_PASSWORD fehlt}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-sunwax.sql:ro
-    ports: ["5432:5432"]
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/01-sunwax.sh:ro
+    ports: ["127.0.0.1:5432:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -20,7 +26,10 @@ services:
     depends_on:
       db: { condition: service_healthy }
     environment:
-      ConnectionStrings__Sunwax: Host=db;Port=5432;Database=sunwax;Username=sunwax;Password=${SUNWAX_DB_PASSWORD:-sunwax}
-    ports: ["8080:8080"]
+      ConnectionStrings__Sunwax: Host=db;Port=5432;Database=sunwax;Username=sunwax;Password=${SUNWAX_DB_PASSWORD:?SUNWAX_DB_PASSWORD fehlt}
+      # Bis zur Anmeldung nur als Entwicklungsumgebung lauffähig (Header-Identität)
+      ASPNETCORE_ENVIRONMENT: Development
+      Sunwax__AllowHeaderIdentity: "true"
+    ports: ["127.0.0.1:8080:8080"]
 volumes:
   pgdata:

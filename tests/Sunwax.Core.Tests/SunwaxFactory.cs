@@ -1,7 +1,9 @@
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Sunwax.Sdk;
 
 namespace Sunwax.Core.Tests;
 
@@ -29,7 +31,10 @@ public sealed class SunwaxFactory : WebApplicationFactory<Program>, IAsyncLifeti
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseEnvironment("Development");
+        builder.UseSetting("Sunwax:AllowHeaderIdentity", "true");
         builder.UseSetting("ConnectionStrings:Sunwax", ConnectionString);
+        builder.ConfigureServices(s => s.AddSingleton<IModule>(new ProbeModule()));
         builder.UseSetting("Sunwax:ProfilesDirectory", Path.Combine(RepoRoot(), "profiles"));
     }
 

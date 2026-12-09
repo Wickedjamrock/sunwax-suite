@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Sunwax.Core.Audit;
+using Sunwax.Core.Database;
 using Sunwax.Core.Modules;
 using Sunwax.Core.Profiles;
 using Sunwax.Sdk;
@@ -22,7 +23,7 @@ public sealed record Tenant(
     string BaseCurrency, string Locale, int FiscalYearStartMonth, string ProfileId, int Version);
 
 public sealed partial class TenantService(
-    IDbSession db, TenantContext tenant, IAuditLog audit, IEventPublisher events,
+    DbSession db, TenantContext tenant, IAuditLog audit, IEventPublisher events,
     ProfileCatalog profiles, TenantModuleService modules)
 {
     public async Task<IReadOnlyList<LegalForm>> LegalFormsAsync(CancellationToken ct)
@@ -39,6 +40,10 @@ public sealed partial class TenantService(
             throw new DomainException("name_required", "Firmenname fehlt.");
         if (req.Uid is not null && !UidPattern().IsMatch(req.Uid))
             throw new DomainException("invalid_uid", "UID muss das Format CHE-123.456.789 haben.");
+        if (req.Canton is not null && !CantonPattern().IsMatch(req.Canton.ToUpperInvariant()))
+            throw new DomainException("invalid_canton", "Kanton muss als zweistelliges Kürzel angegeben werden, z. B. BL.");
+        if (req.FiscalYearStartMonth is < 1 or > 12)
+            throw new DomainException("invalid_fiscal_year_start", "Beginn des Geschäftsjahres muss ein Monat zwischen 1 und 12 sein.");
 
         var profile = profiles.Get(req.ProfileId);
         var legalForm = req.LegalForm ?? profile.DefaultLegalForm;
@@ -70,15 +75,17 @@ public sealed partial class TenantService(
         return created;
     }
 
-    public async Task<Tenant> GetAsync(CancellationToken ct)
+    public Task<Tenant> GetAsync(CancellationToken ct) => GetAsync(forUpdate: false, ct);
+
+    private async Task<Tenant> GetAsync(bool forUpdate, CancellationToken ct)
     {
         var tenantId = tenant.RequireTenant();
         var conn = await db.ConnectionAsync(ct);
-        return await conn.QuerySingleOrDefaultAsync<Tenant>("""
+        return await conn.QuerySingleOrDefaultAsync<Tenant>($"""
             select id, name, legal_form as LegalForm, uid, vat_number as VatNumber, canton,
                    base_currency as BaseCurrency, locale, fiscal_year_start_month as FiscalYearStartMonth,
                    profile_id as ProfileId, version
-            from core.tenants where id = @tenantId
+            from core.tenants where id = @tenantId {(forUpdate ? "for update" : "")}
             """, new { tenantId }, db.Transaction)
             ?? throw new NotFoundException("Mandant nicht gefunden.");
     }
@@ -90,7 +97,8 @@ public sealed partial class TenantService(
             throw new DomainException("reason_required", "Für die Änderung der Rechtsform ist eine Begründung nötig.");
         await EnsureLegalFormAsync(req.LegalForm, ct);
 
-        var before = await GetAsync(ct);
+        // Zeile sperren, damit parallele Änderungen nicht mit veraltetem Vorher-Wert protokolliert werden
+        var before = await GetAsync(forUpdate: true, ct);
         if (before.LegalForm == req.LegalForm) return before;
 
         var conn = await db.ConnectionAsync(ct);
@@ -116,4 +124,7 @@ public sealed partial class TenantService(
 
     [GeneratedRegex(@"^CHE-\d{3}\.\d{3}\.\d{3}$")]
     private static partial Regex UidPattern();
+
+    [GeneratedRegex("^(AG|AI|AR|BE|BL|BS|FR|GE|GL|GR|JU|LU|NE|NW|OW|SG|SH|SO|SZ|TG|TI|UR|VD|VS|ZG|ZH)$")]
+    private static partial Regex CantonPattern();
 }

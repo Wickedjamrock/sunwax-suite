@@ -78,7 +78,7 @@ public sealed class ProfileCatalog
             foreach (var m in p.Modules.Where(m => !modules.Contains(m))) modules.Add(m);
             foreach (var (k, v) in p.Settings) settings[k] = v;
             foreach (var (k, v) in p.Terminology) terms[k] = v;
-            regulated |= p.Regulated ?? false;
+            regulated = p.Regulated ?? regulated;
             legalForm = p.DefaultLegalForm ?? legalForm;
         }
 

@@ -66,14 +66,13 @@ create table core.tenant_modules (
   primary key (tenant_id, module_id)
 );
 
--- Lizenzen: Abo pro Benutzer und Modul
+-- Lizenzen: Abo pro Benutzer und Modul (aktueller Stand; Änderungshistorie im Audit-Log)
 create table core.module_licenses (
   tenant_id   uuid not null references core.tenants(id),
   module_id   text not null references core.modules(id),
   seats       int not null check (seats >= 0),
-  valid_from  date not null default current_date,
-  valid_until date null,
-  primary key (tenant_id, module_id, valid_from)
+  updated_at  timestamptz not null default now(),
+  primary key (tenant_id, module_id)
 );
 
 -- Audit-Log: nur Einfügen, Hash-Kette pro Mandant
@@ -93,6 +92,13 @@ create table core.audit_log (
   prev_hash   text not null,
   hash        text not null,
   unique (tenant_id, seq)
+);
+
+-- Letzter bestätigter Eintrag pro Mandant. Damit fällt auch auf, wenn am Ende der Kette Einträge fehlen.
+create table core.audit_heads (
+  tenant_id uuid primary key references core.tenants(id),
+  seq       bigint not null,
+  hash      text not null
 );
 
 create or replace function core.audit_log_immutable() returns trigger
@@ -130,6 +136,8 @@ alter table core.module_licenses enable row level security;
 alter table core.module_licenses force  row level security;
 alter table core.audit_log       enable row level security;
 alter table core.audit_log       force  row level security;
+alter table core.audit_heads     enable row level security;
+alter table core.audit_heads     force  row level security;
 
 create policy tenant_isolation on core.tenants
   using (id = core.current_tenant()) with check (id = core.current_tenant());
@@ -139,17 +147,19 @@ create policy tenant_isolation on core.module_licenses
   using (tenant_id = core.current_tenant()) with check (tenant_id = core.current_tenant());
 create policy tenant_isolation on core.audit_log
   using (tenant_id = core.current_tenant()) with check (tenant_id = core.current_tenant());
+create policy tenant_isolation on core.audit_heads
+  using (tenant_id = core.current_tenant()) with check (tenant_id = core.current_tenant());
 
 -- Hash eines Audit-Eintrags. Wird beim Einfügen und beim Prüfen identisch in SQL berechnet,
 -- damit die JSON-Normalisierung von jsonb keine Abweichungen erzeugt.
+-- Eingabe ist ein JSON-Array: eindeutig getrennt, NULL und leerer Text bleiben unterscheidbar.
 create or replace function core.audit_hash(
   p_tenant uuid, p_seq bigint, p_ts timestamptz, p_actor text, p_action text, p_entity text,
-  p_entity_id text, p_before jsonb, p_after jsonb, p_reason text, p_prev_hash text)
+  p_entity_id text, p_before jsonb, p_after jsonb, p_reason text, p_request_id text, p_prev_hash text)
 returns text language sql immutable as $$
-  select encode(sha256(convert_to(concat_ws('|',
-    p_tenant::text, p_seq::text,
+  select encode(sha256(convert_to(jsonb_build_array(
+    p_tenant, p_seq,
     to_char(p_ts at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
     p_actor, p_action, p_entity, p_entity_id,
-    coalesce(p_before::text, ''), coalesce(p_after::text, ''), coalesce(p_reason, ''),
-    p_prev_hash), 'UTF8')), 'hex')
+    p_before, p_after, p_reason, p_request_id, p_prev_hash)::text, 'UTF8')), 'hex')
 $$;

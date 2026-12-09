@@ -25,7 +25,8 @@ public sealed class DbSession(NpgsqlDataSource dataSource, ITenantContext tenant
         return _connection;
     }
 
-    public async Task SetTenantAsync(Guid tenantId, CancellationToken ct = default)
+    /// <summary>Wechselt den Mandanten innerhalb der laufenden Transaktion. Nur für den Core (z. B. beim Anlegen).</summary>
+    internal async Task SetTenantAsync(Guid tenantId, CancellationToken ct = default)
     {
         await ConnectionAsync(ct);
         await ApplyTenantAsync(tenantId, ct);

@@ -17,8 +17,6 @@ public interface IDbSession
 {
     Task<NpgsqlConnection> ConnectionAsync(CancellationToken ct = default);
     NpgsqlTransaction? Transaction { get; }
-    /// <summary>Wechselt den Mandanten innerhalb der laufenden Transaktion (nur Core, z. B. beim Anlegen).</summary>
-    Task SetTenantAsync(Guid tenantId, CancellationToken ct = default);
 }
 
 /// <summary>Schreibt fachliche Events in die Outbox, in derselben Transaktion wie die Daten.</summary>

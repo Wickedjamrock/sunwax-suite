@@ -21,8 +21,9 @@ Das Gesamtkonzept steht in [docs/konzept.md](docs/konzept.md).
 Voraussetzungen: .NET 10 SDK, PostgreSQL 16+ (oder Docker).
 
 ```bash
-docker compose up -d db          # oder eigenes PostgreSQL, eingerichtet mit infra/postgres/init.sql
-dotnet run --project src/Sunwax.Api
+# .env mit POSTGRES_ADMIN_PASSWORD und SUNWAX_DB_PASSWORD=sunwax anlegen
+docker compose up -d db          # oder eigenes PostgreSQL, eingerichtet mit infra/postgres/init.sh
+dotnet run --project src/Sunwax.Api   # Entwicklungsumgebung, Verbindung aus appsettings.Development.json
 # OpenAPI: http://localhost:5000/openapi/v1.json
 ```
 
@@ -47,4 +48,5 @@ Jede Testklasse legt eine eigene Datenbank an und löscht sie danach.
 ## Übergangslösung
 
 Bis zur Anmeldung (Login, 2FA) werden Mandant und Benutzer per Header `X-Tenant-Id` und `X-Actor` übergeben.
-Das wird im nächsten Schritt ersetzt und darf so nicht produktiv laufen.
+Das ist nur mit `Sunwax:AllowHeaderIdentity=true` in der Entwicklungsumgebung möglich; in jeder anderen
+Umgebung verweigert die Anwendung den Start bzw. beantwortet API-Aufrufe mit 401.

@@ -15,12 +15,18 @@ builder.Services.AddSunwaxCore(connectionString, profilesDir,
     new FinanceModule(),
     new HrModule());
 
+// Übergangslösung bis zur Anmeldung: Mandant/Benutzer per Header. Nur in der Entwicklung erlaubt.
+var allowHeaderIdentity = builder.Configuration.GetValue<bool>("Sunwax:AllowHeaderIdentity");
+if (allowHeaderIdentity && !builder.Environment.IsDevelopment())
+    throw new InvalidOperationException(
+        "Sunwax:AllowHeaderIdentity ist nur in der Entwicklungsumgebung erlaubt (ASPNETCORE_ENVIRONMENT=Development).");
+
 var app = builder.Build();
 
 await app.Services.InitializeSunwaxAsync();
 
 app.UseExceptionHandler();
-app.UseSunwaxCore();
+app.UseSunwaxCore(allowHeaderIdentity);
 app.MapOpenApi();
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 app.MapSunwaxApi();

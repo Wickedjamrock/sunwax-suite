@@ -19,13 +19,17 @@ public static class CoreHosting
     public const string TenantHeader = "X-Tenant-Id";
     public const string ActorHeader = "X-Actor";
 
-    /// <summary>Registriert Core-Dienste und alle übergebenen Module.</summary>
+    /// <summary>
+    /// Registriert Core-Dienste und die übergebenen Module. Weitere Module können als
+    /// IModule-Singleton im DI-Container registriert werden und werden ebenfalls geladen.
+    /// </summary>
     public static IServiceCollection AddSunwaxCore(this IServiceCollection services, string connectionString,
         string profilesDirectory, params IModule[] modules)
     {
         services.AddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
         services.AddSingleton<MigrationRunner>();
-        services.AddSingleton(new ModuleRegistry(modules));
+        foreach (var m in modules) services.AddSingleton(m);
+        services.AddSingleton(sp => new ModuleRegistry(sp.GetServices<IModule>()));
         services.AddSingleton(new ProfileCatalog(profilesDirectory));
 
         services.AddScoped<TenantContext>();
@@ -63,15 +67,23 @@ public static class CoreHosting
         if ((bool)(await cmd.ExecuteScalarAsync(ct))!)
             throw new InvalidOperationException(
                 "Der Datenbankbenutzer ist Superuser oder hat BYPASSRLS. Die Mandantentrennung würde nicht greifen. " +
-                "Bitte einen eigenen Benutzer ohne diese Rechte verwenden (siehe infra/postgres/init.sql).");
+                "Bitte einen eigenen Benutzer ohne diese Rechte verwenden (siehe infra/postgres/init.sh).");
     }
 
-    /// <summary>Middleware: Mandant und Akteur aus der Anfrage lesen, Fachfehler als Problem Details ausgeben.</summary>
-    public static IApplicationBuilder UseSunwaxCore(this IApplicationBuilder app) => app.Use(async (ctx, next) =>
+    /// <summary>
+    /// Middleware: Mandant und Akteur aus der Anfrage lesen, Fachfehler als Problem Details ausgeben.
+    /// <paramref name="allowHeaderIdentity"/> ist eine Übergangslösung bis zur Anmeldung und darf nur in
+    /// der Entwicklung aktiv sein (Program.cs verweigert sonst den Start).
+    /// </summary>
+    public static IApplicationBuilder UseSunwaxCore(this IApplicationBuilder app, bool allowHeaderIdentity) => app.Use(async (ctx, next) =>
     {
         var tc = ctx.RequestServices.GetRequiredService<TenantContext>();
         tc.RequestId = ctx.TraceIdentifier;
-        // Übergangslösung bis zur Anmeldung (Woche 1): Mandant und Akteur per Header
+        if (!allowHeaderIdentity && ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            await Results.Problem(statusCode: 401, title: "Anmeldung erforderlich").ExecuteAsync(ctx);
+            return;
+        }
         if (ctx.Request.Headers.TryGetValue(TenantHeader, out var t))
         {
             if (!Guid.TryParse(t, out var id))
@@ -108,7 +120,13 @@ public static class CoreHosting
             try
             {
                 var result = await next(ctx);
-                if (db.IsOpen) await db.CommitAsync();
+                // Fehlerantworten (4xx/5xx) dürfen keine Änderungen speichern
+                var failed = result is IStatusCodeHttpResult { StatusCode: >= 400 };
+                if (db.IsOpen)
+                {
+                    if (failed) await db.RollbackAsync();
+                    else await db.CommitAsync();
+                }
                 return result;
             }
             catch

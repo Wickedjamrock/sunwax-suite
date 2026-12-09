@@ -24,7 +24,12 @@ jobs:
         with:
           global-json-file: global.json
       - name: Anwendungsbenutzer ohne Superuser-Rechte anlegen
-        run: psql "postgresql://postgres:postgres@localhost:5432/postgres" -f infra/postgres/init.sql
+        run: infra/postgres/init.sh
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          SUNWAX_DB_PASSWORD: sunwax
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --no-build -c Release --logger "trx" --results-directory TestResults

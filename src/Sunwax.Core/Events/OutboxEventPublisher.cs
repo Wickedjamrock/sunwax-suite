@@ -15,7 +15,7 @@ public sealed class OutboxEventPublisher(IDbSession db, TenantContext tenant) : 
     public async Task PublishAsync(string type, object data, int version = 1, CancellationToken ct = default)
     {
         var conn = await db.ConnectionAsync(ct);
-        await conn.ExecuteAsync("""
+        await conn.ExecuteAsync(new CommandDefinition("""
             insert into core.outbox (id, tenant_id, type, version, payload, actor, occurred_at)
             values (@id, @tenantId, @type, @version, cast(@payload as jsonb), @actor, now())
             """,
@@ -27,6 +27,6 @@ public sealed class OutboxEventPublisher(IDbSession db, TenantContext tenant) : 
                 version,
                 payload = JsonSerializer.Serialize(data, AuditLog.Json),
                 actor = tenant.Actor,
-            }, db.Transaction);
+            }, db.Transaction, cancellationToken: ct));
     }
 }

@@ -1,6 +1,7 @@
 using Dapper;
 using Sunwax.Core.Tenants;
 using Sunwax.Sdk;
+using Sunwax.SharedKernel;
 
 namespace Sunwax.Core.Modules;
 
@@ -15,10 +16,9 @@ public sealed class TenantModuleService(
         var conn = await db.ConnectionAsync(ct);
         var enabled = (await conn.QueryAsync<string>(
             "select module_id from core.tenant_modules where enabled", transaction: db.Transaction)).ToHashSet();
-        var seats = (await conn.QueryAsync<(string ModuleId, int Seats)>("""
-            select module_id, seats from core.module_licenses
-            where valid_from <= current_date and (valid_until is null or valid_until >= current_date)
-            """, transaction: db.Transaction)).ToDictionary(x => x.ModuleId, x => x.Seats);
+        var seats = (await conn.QueryAsync<(string ModuleId, int Seats)>(
+            "select module_id, seats from core.module_licenses", transaction: db.Transaction))
+            .ToDictionary(x => x.ModuleId, x => x.Seats);
 
         return registry.Modules
             .Select(m => new TenantModuleInfo(m.Manifest.Id, m.Manifest.Name, m.Manifest.Version,
@@ -39,20 +39,25 @@ public sealed class TenantModuleService(
     {
         var tenantId = tenant.RequireTenant();
         var conn = await db.ConnectionAsync(ct);
-        var t = await conn.QuerySingleAsync<(string LegalForm, string ProfileId, string Settings)>(
-            "select legal_form, profile_id, settings::text from core.tenants where id = @tenantId",
-            new { tenantId }, db.Transaction);
+        // Sperrt den Mandanten bis zum Ende der Transaktion: parallele Aktivierungen laufen nacheinander
+        var t = await conn.QuerySingleOrDefaultAsync<(string LegalForm, string ProfileId, string Settings)?>(
+            "select legal_form, profile_id, settings::text from core.tenants where id = @tenantId for update",
+            new { tenantId }, db.Transaction)
+            ?? throw new NotFoundException("Mandant nicht gefunden.");
         var settings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(t.Settings) ?? [];
+        var modules = registry.WithDependencies(moduleId);
 
-        foreach (var module in registry.WithDependencies(moduleId))
+        foreach (var module in modules)
         {
             var id = module.Manifest.Id;
-            if (await IsEnabledAsync(id, ct)) continue;
-
-            await conn.ExecuteAsync("""
+            // Nur wer die Aktivierung tatsächlich vornimmt, führt den Hook aus
+            var activated = await conn.ExecuteScalarAsync<string?>("""
                 insert into core.tenant_modules (tenant_id, module_id, enabled) values (@tenantId, @id, true)
                 on conflict (tenant_id, module_id) do update set enabled = true, enabled_at = now()
+                  where core.tenant_modules.enabled = false
+                returning module_id
                 """, new { tenantId, id }, db.Transaction);
+            if (activated is null) continue;
 
             await module.OnEnableForTenantAsync(
                 new ModuleActivationContext(tenantId, t.LegalForm, t.ProfileId, settings, db, services), ct);
@@ -68,11 +73,18 @@ public sealed class TenantModuleService(
         registry.Get(moduleId);
         var tenantId = tenant.RequireTenant();
         var conn = await db.ConnectionAsync(ct);
+        if (!await conn.ExecuteScalarAsync<bool>("select exists (select 1 from core.tenants where id = @tenantId)",
+                new { tenantId }, db.Transaction))
+            throw new NotFoundException("Mandant nicht gefunden.");
+
+        var previous = await conn.ExecuteScalarAsync<int?>("""
+            select seats from core.module_licenses where module_id = @moduleId for update
+            """, new { moduleId }, db.Transaction);
         await conn.ExecuteAsync("""
             insert into core.module_licenses (tenant_id, module_id, seats) values (@tenantId, @moduleId, @seats)
-            on conflict (tenant_id, module_id, valid_from) do update set seats = excluded.seats
+            on conflict (tenant_id, module_id) do update set seats = excluded.seats, updated_at = now()
             """, new { tenantId, moduleId, seats }, db.Transaction);
         await audit.WriteAsync(new AuditEntry("license.set", "core.module_license", moduleId,
-            After: new { moduleId, seats }), ct);
+            Before: previous is null ? null : new { moduleId, seats = previous }, After: new { moduleId, seats }), ct);
     }
 }

@@ -72,18 +72,85 @@ public sealed class CoreApiTests(SunwaxFactory app) : IClassFixture<SunwaxFactor
         Assert.True(verify!.Valid);
     }
 
-    [Fact]
-    public async Task Failed_request_rolls_back_everything()
+    [Theory]
+    [InlineData("/api/v1/probe/write-then-throw")]
+    [InlineData("/api/v1/probe/write-then-400")]
+    public async Task Failed_request_rolls_back_writes_already_made(string path)
     {
         var id = await app.CreateTenantAsync("Rollback AG", "kmu_basis", "ag");
         var client = app.ClientFor(id);
+        (await client.PostAsync("/api/v1/core/modules/probe/enable", null)).EnsureSuccessStatusCode();
         var before = (await client.GetFromJsonAsync<List<AuditDto>>("/api/v1/core/audit"))!.Count;
 
-        var res = await client.PostAsync("/api/v1/core/modules/gibtsnicht/enable", null);
+        var res = await client.PostAsync(path, null);
         Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
 
-        var after = (await client.GetFromJsonAsync<List<AuditDto>>("/api/v1/core/audit"))!.Count;
-        Assert.Equal(before, after);
+        var audit = await client.GetFromJsonAsync<List<AuditDto>>("/api/v1/core/audit");
+        Assert.Equal(before, audit!.Count);
+        Assert.DoesNotContain(audit, a => a.Action == "probe.written");
+    }
+
+    [Fact]
+    public async Task Successful_module_request_is_committed()
+    {
+        var id = await app.CreateTenantAsync("Commit AG", "kmu_basis", "ag");
+        var client = app.ClientFor(id);
+        (await client.PostAsync("/api/v1/core/modules/probe/enable", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync("/api/v1/probe/write-ok", null)).EnsureSuccessStatusCode();
+        var audit = await client.GetFromJsonAsync<List<AuditDto>>("/api/v1/core/audit");
+        Assert.Contains(audit!, a => a.Action == "probe.written");
+    }
+
+    [Fact]
+    public async Task License_can_be_changed_repeatedly()
+    {
+        var id = await app.CreateTenantAsync("Lizenz AG", "kmu_basis", "ag");
+        var client = app.ClientFor(id);
+        (await client.PutAsJsonAsync("/api/v1/core/modules/finance/license", new { seats = 5 })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync("/api/v1/core/modules/finance/license", new { seats = 8 })).EnsureSuccessStatusCode();
+        var modules = await client.GetFromJsonAsync<List<ModuleDto>>("/api/v1/core/modules");
+        Assert.Equal(8, modules!.Single(m => m.Id == "finance").LicensedSeats);
+    }
+
+    [Fact]
+    public async Task Unknown_tenant_returns_not_found_instead_of_server_error()
+    {
+        var client = app.ClientFor(Guid.NewGuid());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync("/api/v1/core/modules/finance/enable", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync("/api/v1/core/modules/finance/license", new { seats = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/core/tenant")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("XX", 1)]
+    [InlineData("BL", 13)]
+    public async Task Invalid_canton_or_fiscal_month_is_a_client_error(string canton, int month)
+    {
+        var res = await app.ClientFor(null).PostAsJsonAsync("/api/v1/core/tenants",
+            new { name = "Falsch AG", profileId = "kmu_basis", canton, fiscalYearStartMonth = month });
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Missing_entries_at_the_end_of_the_audit_chain_are_detected()
+    {
+        var id = await app.CreateTenantAsync("Kette AG", "oev_reguliert");
+        var client = app.ClientFor(id);
+        var count = (await client.GetFromJsonAsync<VerifyDto>("/api/v1/core/audit/verify"))!.Entries;
+
+        await using var conn = new NpgsqlConnection(app.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand($"""
+            select set_config('app.tenant_id', '{id}', false);
+            alter table core.audit_log disable trigger audit_log_no_update;
+            delete from core.audit_log where seq = {count};
+            alter table core.audit_log enable trigger audit_log_no_update;
+            """, conn);
+        await cmd.ExecuteNonQueryAsync();
+
+        var verify = await client.GetFromJsonAsync<VerifyDto>("/api/v1/core/audit/verify");
+        Assert.False(verify!.Valid);
+        Assert.Equal(count, verify.FirstBrokenSeq);
     }
 
     [Fact]

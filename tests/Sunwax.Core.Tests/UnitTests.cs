@@ -1,3 +1,4 @@
+using System.Globalization;
 using Sunwax.Core.Modules;
 using Sunwax.Modules.Finance;
 using Sunwax.Modules.Hr;
@@ -14,7 +15,8 @@ public class MoneyTests
     [InlineData("10.074", "10.05")]
     [InlineData("10.075", "10.10")]
     public void Rounds_to_5_rappen(string input, string expected) =>
-        Assert.Equal(decimal.Parse(expected), Money.Chf_(decimal.Parse(input)).RoundTo5Rappen().Amount);
+        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture),
+            Money.Chf_(decimal.Parse(input, CultureInfo.InvariantCulture)).RoundTo5Rappen().Amount);
 
     [Fact]
     public void Formats_swiss_style() => Assert.Equal("CHF 1'234'567.50", Money.Chf_(1234567.5m).ToString());
