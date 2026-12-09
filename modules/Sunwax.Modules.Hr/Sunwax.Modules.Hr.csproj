@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Module referenzieren ausschliesslich das SDK, nie den Core. Siehe ArchitectureTests. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sunwax.Sdk\Sunwax.Sdk.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Migrations\*.sql" />
+  </ItemGroup>
+</Project>

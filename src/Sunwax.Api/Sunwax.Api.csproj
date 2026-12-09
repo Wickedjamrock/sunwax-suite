@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sunwax.Core\Sunwax.Core.csproj" />
+    <ProjectReference Include="..\..\modules\Sunwax.Modules.Finance\Sunwax.Modules.Finance.csproj" />
+    <ProjectReference Include="..\..\modules\Sunwax.Modules.Hr\Sunwax.Modules.Hr.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\..\profiles\**\*.yaml" LinkBase="profiles" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

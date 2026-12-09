@@ -1,0 +1,15 @@
+id: schreinerei
+name: Schreinerei / Handwerk
+description: Handwerksbetrieb mit Aufträgen, Werkstatt und Zeiterfassung.
+extends: kmu_basis
+default_legal_form: gmbh
+modules:
+  - finance
+  - hr
+settings:
+  finance.vat.method: net_tax_rate
+  finance.vat.period: semiannual
+  finance.cost_dimensions: auftrag
+terminology:
+  project: Auftrag
+  cost_center: Werkstatt
