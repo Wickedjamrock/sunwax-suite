@@ -11,12 +11,11 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: sunwax
-          POSTGRES_PASSWORD: sunwax
-          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U sunwax" --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       SUNWAX_TEST_DB: Host=localhost;Port=5432;Username=sunwax;Password=sunwax
     steps:
@@ -24,6 +23,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - name: Anwendungsbenutzer ohne Superuser-Rechte anlegen
+        run: psql "postgresql://postgres:postgres@localhost:5432/postgres" -f infra/postgres/init.sql
       - run: dotnet restore
       - run: dotnet build --no-restore -c Release
       - run: dotnet test --no-build -c Release --logger "trx" --results-directory TestResults

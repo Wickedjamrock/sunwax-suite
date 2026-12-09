@@ -21,7 +21,7 @@ Das Gesamtkonzept steht in [docs/konzept.md](docs/konzept.md).
 Voraussetzungen: .NET 10 SDK, PostgreSQL 16+ (oder Docker).
 
 ```bash
-docker compose up -d db          # oder eigenes PostgreSQL mit Benutzer sunwax/sunwax
+docker compose up -d db          # oder eigenes PostgreSQL, eingerichtet mit infra/postgres/init.sql
 dotnet run --project src/Sunwax.Api
 # OpenAPI: http://localhost:5000/openapi/v1.json
 ```
@@ -38,7 +38,7 @@ Jede Testklasse legt eine eigene Datenbank an und löscht sie danach.
 
 ## Wichtige Regeln
 
-- Mandantentrennung über PostgreSQL Row-Level-Security (`FORCE`), Mandant pro Transaktion via `app.tenant_id`.
+- Mandantentrennung über PostgreSQL Row-Level-Security (`FORCE`), Mandant pro Transaktion via `app.tenant_id`. Die Anwendung startet nicht mit einem Superuser (der RLS umgehen würde).
 - Audit-Log ist nur anfügbar (Trigger) und per Hash-Kette prüfbar: `GET /api/v1/core/audit/verify`.
 - Events werden in derselben Transaktion in `core.outbox` geschrieben.
 - Ein Modul greift nie auf Tabellen eines anderen Moduls zu (Architekturtest).

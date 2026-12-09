@@ -45,8 +45,25 @@ public static class CoreHosting
     /// <summary>Migrationen ausführen und Module registrieren.</summary>
     public static async Task InitializeSunwaxAsync(this IServiceProvider sp, CancellationToken ct = default)
     {
+        var dataSource = sp.GetRequiredService<NpgsqlDataSource>();
+        await EnsureRowLevelSecurityAppliesAsync(dataSource, ct);
         var registry = sp.GetRequiredService<ModuleRegistry>();
-        await registry.InstallAsync(sp.GetRequiredService<NpgsqlDataSource>(), sp.GetRequiredService<MigrationRunner>(), ct);
+        await registry.InstallAsync(dataSource, sp.GetRequiredService<MigrationRunner>(), ct);
+    }
+
+    /// <summary>
+    /// Superuser und Rollen mit BYPASSRLS umgehen Row-Level-Security. Dann wäre die
+    /// Mandantentrennung wirkungslos, darum verweigert die Anwendung den Start.
+    /// </summary>
+    private static async Task EnsureRowLevelSecurityAppliesAsync(NpgsqlDataSource dataSource, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            "select rolsuper or rolbypassrls from pg_roles where rolname = current_user", conn);
+        if ((bool)(await cmd.ExecuteScalarAsync(ct))!)
+            throw new InvalidOperationException(
+                "Der Datenbankbenutzer ist Superuser oder hat BYPASSRLS. Die Mandantentrennung würde nicht greifen. " +
+                "Bitte einen eigenen Benutzer ohne diese Rechte verwenden (siehe infra/postgres/init.sql).");
     }
 
     /// <summary>Middleware: Mandant und Akteur aus der Anfrage lesen, Fachfehler als Problem Details ausgeben.</summary>
