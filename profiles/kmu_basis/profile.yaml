@@ -1,0 +1,12 @@
+# Basisprofil für alle Schweizer KMU und Startups. Andere Profile erben davon.
+id: kmu_basis
+name: KMU / Startup
+description: Grundausstattung für Schweizer KMU und Startups mit KMU-Kontenrahmen und MWST.
+default_legal_form: gmbh
+modules:
+  - finance
+settings:
+  finance.chart_of_accounts: kmu_kontenrahmen
+  finance.vat.method: effective
+  finance.vat.period: quarterly
+  core.four_eyes.enabled: "false"

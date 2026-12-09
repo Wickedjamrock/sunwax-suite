@@ -1,0 +1,24 @@
+# Lokale Entwicklung und Grundlage für On-Prem-Installationen.
+# Gleiche Images wie in der Cloud, nur PostgreSQL als Abhängigkeit.
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: sunwax
+      POSTGRES_PASSWORD: ${SUNWAX_DB_PASSWORD:-sunwax}
+      POSTGRES_DB: sunwax
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sunwax"]
+      interval: 5s
+      retries: 10
+  api:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Sunwax: Host=db;Port=5432;Database=sunwax;Username=sunwax;Password=${SUNWAX_DB_PASSWORD:-sunwax}
+    ports: ["8080:8080"]
+volumes:
+  pgdata:

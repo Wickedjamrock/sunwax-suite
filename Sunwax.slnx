@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/modules/">
+    <Project Path="modules/Sunwax.Modules.Finance/Sunwax.Modules.Finance.csproj" />
+    <Project Path="modules/Sunwax.Modules.Hr/Sunwax.Modules.Hr.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Sunwax.Api/Sunwax.Api.csproj" />
+    <Project Path="src/Sunwax.Core/Sunwax.Core.csproj" />
+    <Project Path="src/Sunwax.Sdk/Sunwax.Sdk.csproj" />
+    <Project Path="src/Sunwax.SharedKernel/Sunwax.SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sunwax.Core.Tests/Sunwax.Core.Tests.csproj" />
+  </Folder>
+</Solution>

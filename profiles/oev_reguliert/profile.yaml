@@ -1,0 +1,19 @@
+# Öffentlicher Verkehr (konzessioniert/abgeltungsberechtigt). Anforderungen bestätigt Christoph.
+id: oev_reguliert
+name: Öffentlicher Verkehr (reguliert)
+description: Transportunternehmen mit Konzession und Abgeltung. Spartenrechnung, Vier-Augen-Freigaben, verschärftes Audit.
+extends: kmu_basis
+regulated: true
+default_legal_form: ag
+modules:
+  - finance
+  - hr
+settings:
+  finance.chart_of_accounts: oev_rkv
+  finance.cost_dimensions: sparte,linie
+  finance.vat.method: effective
+  core.four_eyes.enabled: "true"
+  core.four_eyes.threshold_chf: "10000"
+  core.audit.read_access_logging: "true"
+terminology:
+  cost_center: Sparte
